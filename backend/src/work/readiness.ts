@@ -12,7 +12,8 @@ export function readiness(trip:Trip,stock:Stock[],now:Date){
  const hours=trip.durationHours;
  if(!departure||departure<now)blockers.push('Choose a future departure time.');
  if(!hours||!trip.difficulty)blockers.push('Enter the trip duration and difficulty.');
- const required=trip.items.filter(i=>i.required);
+ const required: typeof trip.items=[];let checked=0;
+ for(const item of trip.items){if(item.checked)checked+=1;if(item.required)required.push(item);}
  const categories=demanding?['COMMUNICATION','SAFETY','POWER']:['COMMUNICATION','SAFETY'];
  for(const category of categories){
   if(!required.some(item=>item.category===category))blockers.push('Add required '+category.toLowerCase()+' equipment.');
@@ -35,12 +36,16 @@ export function readiness(trip:Trip,stock:Stock[],now:Date){
  const needs=[{type:'WATER',unit:'L',required:Math.ceil(time*(demanding?.75:.5)*10)/10},
   {type:'FOOD',unit:'portion',required:Math.ceil(time/(demanding?4:6))},
   ...(demanding?[{type:'ENERGY',unit:'Wh',required:Math.ceil(time*5)}]:[])];
+ // Stock rows are looked up by type and unit: index the manual rows once
+ // instead of scanning the list for every provision.
+ const manualStock=new Map<string,Stock>();
+ for(const row of stock){if(row.source!=='MANUAL')continue;const key=row.type+'\u0000'+row.unit;if(!manualStock.has(key))manualStock.set(key,row);}
  const provisions=needs.map(expected=>{
-  const value=stock.find(s=>s.type===expected.type&&s.unit===expected.unit&&s.source==='MANUAL');
+  const value=manualStock.get(expected.type+'\u0000'+expected.unit);
   const available=value?Number(value.currentQuantity):null;
   if(available===null)blockers.push(expected.type+' stock is unknown.');
   else if(available<expected.required)blockers.push(expected.type+' requires '+expected.required+' '+expected.unit+'.');
   return {...expected,available};
  });
- return {ready:blockers.length===0,version:'departure-v1',blockers,completionPercent:trip.items.length?Math.round(trip.items.filter(i=>i.checked).length*100/trip.items.length):0,provisions,evaluatedAt:now};
+ return {ready:blockers.length===0,version:'departure-v1',blockers,completionPercent:trip.items.length?Math.round(checked*100/trip.items.length):0,provisions,evaluatedAt:now};
 }
