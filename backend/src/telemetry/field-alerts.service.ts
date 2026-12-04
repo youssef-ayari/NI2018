@@ -41,11 +41,14 @@ export class FieldAlertsService implements OnModuleInit, OnModuleDestroy {
               where: { explorerId: profile.id, revokedAt: null, operator: { isActive: true, role: 'COMMAND_CENTER' } },
               select: { operatorId: true },
             });
+            // The same staff list is reused for every signal of every device:
+            // map it once per profile instead of once per alert.
+            const staffIds = staff.map(item => item.operatorId);
             let updated = await remindHydration(tx, profile.id, profile.userId, now);
             for (const device of devices) {
               const signals = await this.signals(tx, device, now);
               for (const signal of signals) {
-                if (await this.updateEpisode(tx, device, signal, profile.userId, staff.map(item => item.operatorId), now)) updated = true;
+                if (await this.updateEpisode(tx, device, signal, profile.userId, staffIds, now)) updated = true;
               }
             }
             return updated;
