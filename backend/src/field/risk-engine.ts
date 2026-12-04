@@ -13,6 +13,8 @@ export type RiskInputs={
  weatherLocationMatches?:boolean;
 };
 export const clamp=(v:number)=>Math.min(100,Math.max(0,v));
+// Fixed severity scale, shared by every snapshot instead of rebuilt per call.
+const severityScores:Record<string,number>={INFO:0,WARNING:25,DANGER:65,CRITICAL:100};
 export function category(score:number):'LOW'|'MODERATE'|'HIGH'|'CRITICAL'{return score<25?'LOW':score<50?'MODERATE':score<75?'HIGH':'CRITICAL';}
 const round=(v:number)=>Math.round(clamp(v));
 export function evaluateRisk(input:RiskInputs,now:Date,config:RiskConfig=RISK_CONFIG){
@@ -27,11 +29,11 @@ export function evaluateRisk(input:RiskInputs,now:Date,config:RiskConfig=RISK_CO
  };
  const missing=Object.entries(quality).filter(([,s])=>s!=='CURRENT').map(([key,s])=>key+': '+s);
  const hazards=input.hazards.filter(x=>x.status==='ACTIVE'&&state(x.observedAt,config.hazardMaxAgeMs,true)==='CURRENT');
- const severity:Record<string,number>={INFO:0,WARNING:25,DANGER:65,CRITICAL:100};
  const weather=quality.weather==='CURRENT'&&w?clamp(Math.max((w.temperature!-config.heatStartC)/config.heatSpanC,(w.windSpeed!-config.windStartKmh)/config.windSpanKmh,(config.humidityStart-w.humidity!)/config.humiditySpan)*100):null;
  const health=quality.health==='CURRENT'&&h?clamp(Math.max(h.fatigueLevel!/10,1-h.hydrationLevel!/10)*100):null;
  const inactivity=quality.activity==='CURRENT'&&a?clamp(((now.getTime()-a.recordedAt.getTime())/60000-config.inactivityStartMinutes)/config.inactivitySpanMinutes*100):null;
- const hazard=Math.max(0,...hazards.map(x=>severity[x.severity]??0));
+ let hazard=0;
+ for(const x of hazards){const score=severityScores[x.severity]??0;if(score>hazard)hazard=score;}
  const factors=[
   {name:'weather',score:weather,weight:config.weights.weather,explanation:'Maximum of heat, wind and low-humidity demo factors; model-based.'},
   {name:'health',score:health,weight:config.weights.health,explanation:'Maximum of reported fatigue and inverse reported hydration; not a diagnosis.'},
