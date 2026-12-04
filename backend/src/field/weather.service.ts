@@ -11,6 +11,14 @@ const schema=z.object({
  hourly_units:z.object({temperature_2m:z.literal('°C'),relative_humidity_2m:z.literal('%'),wind_speed_10m:z.literal('km/h'),precipitation:z.literal('mm')})
 });
 export const WEATHER_UNITS={temperature:'C',humidity:'%',windSpeed:'km/h',precipitation:'mm'};
+/** Indexes of the first `take` hourly points at or after `notBefore` (ms). */
+export function forecastIndexes(times: number[], notBefore: number, take = 24): number[] {
+ const indexes: number[] = [];
+ for (let index = 0; index < times.length && indexes.length < take; index += 1) {
+  if (times[index]! * 1000 >= notBefore) indexes.push(index);
+ }
+ return indexes;
+}
 export const WEATHER_ALERTS={version:'environment-v1',heatC:40,windKmh:60,humidityPercent:15};
 export class WeatherFailure extends Error {constructor(public status:'TIMEOUT'|'RATE_LIMITED'|'FAILED'){super(status);}}
 @Injectable()
@@ -61,8 +69,8 @@ export class WeatherService {
    await this.risk.mutate(explorerId,'weather.updated',async tx=>{
     const w=await tx.weatherObservation.create({data:{explorerId,latitude:claim.latitude,longitude:claim.longitude,temperature:data.current.temperature_2m,humidity:data.current.relative_humidity_2m,windSpeed:data.current.wind_speed_10m,precipitation:data.current.precipitation,units:WEATHER_UNITS,provider:'Open-Meteo model',source:'EXTERNAL',observedAt,receivedAt}});
     const hourly=data.hourly;
-    const indices=hourly.time.map((v,i)=>({v,i})).filter(x=>x.v*1000>=receivedAt.getTime()).slice(0,24);
-    await tx.weatherForecast.createMany({data:indices.map(({v,i})=>({explorerId,provider:'Open-Meteo model',issuedAt:receivedAt,validAt:new Date(v*1000),source:'EXTERNAL' as const,units:WEATHER_UNITS,values:{temperature:hourly.temperature_2m[i]??null,humidity:hourly.relative_humidity_2m[i]??null,windSpeed:hourly.wind_speed_10m[i]??null,precipitation:hourly.precipitation[i]??null}}))});
+    const indices=forecastIndexes(hourly.time,receivedAt.getTime());
+    await tx.weatherForecast.createMany({data:indices.map(i=>({explorerId,provider:'Open-Meteo model',issuedAt:receivedAt,validAt:new Date(hourly.time[i]!*1000),source:'EXTERNAL' as const,units:WEATHER_UNITS,values:{temperature:hourly.temperature_2m[i]??null,humidity:hourly.relative_humidity_2m[i]??null,windSpeed:hourly.wind_speed_10m[i]??null,precipitation:hourly.precipitation[i]??null}}))});
     await tx.weatherFetchState.update({where:{explorerId},data:{status:'SUCCESS'}});
     await tx.environmentalEvent.updateMany({where:{explorerId,source:'DERIVED',status:'ACTIVE',type:{in:['EXTREME_HEAT','HIGH_WIND','LOW_HUMIDITY']}},data:{status:'RESOLVED'}});
     const alerts:('EXTREME_HEAT'|'HIGH_WIND'|'LOW_HUMIDITY')[]=[];
