@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assessReading, deviceConnectivity } from '../../src/telemetry/policy';
+import { assessReading, connectivityLevels, deviceConnectivity, signalLevels } from '../../src/telemetry/policy';
 
 const signal = (payload: Record<string, unknown>, key: string) =>
   assessReading('STATUS', payload, 'EXTERNAL', true).find(item => item.signal === key)?.severity;
@@ -30,5 +30,12 @@ describe('telemetry severity', () => {
     expect(deviceConnectivity({ enabled: true, lastSeenAt: new Date(+now - 120_000) }, now)).toBe('STALE');
     expect(deviceConnectivity({ enabled: true, lastSeenAt: new Date(+now - 300_000) }, now)).toBe('OFFLINE');
     expect(deviceConnectivity({ enabled: false, lastSeenAt: now }, now)).toBe('DISABLED');
+  });
+});
+
+describe('telemetry contracts', () => {
+  it('keeps the ordered severity and connectivity levels immutable', () => {
+    expect(Object.isFrozen(signalLevels)).toBe(true);
+    expect(Object.isFrozen(connectivityLevels)).toBe(true);
   });
 });

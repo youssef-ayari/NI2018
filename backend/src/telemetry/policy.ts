@@ -45,10 +45,18 @@ const rules: Partial<Record<TelemetryKind, Record<string, Rule>>> = {
 };
 
 export const readingOrder = [{ observedAt: 'desc' as const }, { eventId: 'desc' as const }];
+type PreparedRule = { signal: string; label: string; sustained: boolean; simulated: boolean; test: Rule['test'] };
+// Readings arrive continuously: flatten each kind once instead of rebuilding the
+// same entries and default flags on every assessment.
+const preparedRules = Object.fromEntries(
+  Object.entries(rules).map(([kind, bySignal]) => [kind, Object.entries(bySignal ?? {}).map(([signal, rule]): PreparedRule => ({
+    signal, label: rule.label, sustained: rule.sustained ?? false, simulated: rule.simulated ?? false, test: rule.test,
+  }))]),
+) as Partial<Record<TelemetryKind, PreparedRule[]>>;
 export function assessReading(kind: TelemetryKind, payload: unknown, source: DataSource, fresh: boolean) {
   const values = payload as Record<string, unknown>;
-  return Object.entries(rules[kind] ?? {}).map(([signal, rule]) => ({
-    signal, label: rule.label, sustained: rule.sustained ?? false,
-    severity: fresh && (!rule.simulated || source === 'SIMULATED') ? rule.test(values[signal]) : 'UNKNOWN' as const,
+  return (preparedRules[kind] ?? []).map(rule => ({
+    signal: rule.signal, label: rule.label, sustained: rule.sustained,
+    severity: fresh && (!rule.simulated || source === 'SIMULATED') ? rule.test(values[rule.signal]) : 'UNKNOWN' as const,
   }));
 }
